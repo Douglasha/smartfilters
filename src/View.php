@@ -141,6 +141,9 @@ final class View
 
     public static function formAccentClass(string $formKey): string
     {
+        if ($formKey === 'observed') {
+            return 'bg-purple-lt text-purple';
+        }
         if ($formKey === 'none') {
             return 'bg-secondary-lt text-secondary';
         }

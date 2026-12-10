@@ -19,9 +19,10 @@ final class FormTicketRepository
 
         if (Rights::isSuperAdmin()) {
             $entities = self::entitySql('t');
+            $groupTypes = PluginConfig::getInt('show_observed_card', 1) === 1 ? '2, 3' : '2';
             $groupSql = "SELECT DISTINCT g.id, COALESCE(NULLIF(g.completename, ''), g.name) AS label
                 FROM glpi_groups g
-                INNER JOIN glpi_groups_tickets gt ON gt.groups_id = g.id AND gt.type = 2
+                INNER JOIN glpi_groups_tickets gt ON gt.groups_id = g.id AND gt.type IN ({$groupTypes})
                 INNER JOIN glpi_tickets t ON t.id = gt.tickets_id AND t.is_deleted = 0
                 WHERE {$entities}
                 ORDER BY label ASC";
@@ -348,10 +349,14 @@ final class FormTicketRepository
             return self::emptyDashboard($scope, $groupBy, $categoryFilter, $search, $sort, $showWithoutForm);
         }
 
-        $counts = self::scopeCounts($groupIds);
+        $showObservedCard = PluginConfig::getInt('show_observed_card', 1) === 1;
+        $counts = self::scopeCounts($groupIds, $showObservedCard);
         $tickets = self::fetchTicketsForScope($groupIds, $scope);
+        $observedTickets = $showObservedCard
+            ? self::fetchObservedTicketsForScope($groupIds, $scope)
+            : [];
 
-        if ($tickets === []) {
+        if ($tickets === [] && $observedTickets === []) {
             return [
                 'scope'             => $scope,
                 'group_by'          => $groupBy,
@@ -366,13 +371,16 @@ final class FormTicketRepository
             ];
         }
 
-        $ticketIds = array_map(static fn(array $t): int => (int) $t['id'], $tickets);
-        $formMap = self::resolveFormsForTickets($ticketIds);
-        $requestersMap = self::fetchTicketUsersMap($ticketIds, 1);
-        $techniciansMap = self::fetchTicketUsersMap($ticketIds, 2);
-        $groupsMap = self::fetchTicketGroupsMap($ticketIds, 2);
-        $followupsMap = self::fetchFollowupCounts($ticketIds);
-        $tasksMap = self::fetchTaskCounts($ticketIds);
+        $allTicketIds = array_values(array_unique(array_merge(
+            array_map(static fn(array $t): int => (int) $t['id'], $tickets),
+            array_map(static fn(array $t): int => (int) $t['id'], $observedTickets)
+        )));
+        $formMap = self::resolveFormsForTickets($allTicketIds);
+        $requestersMap = self::fetchTicketUsersMap($allTicketIds, 1);
+        $techniciansMap = self::fetchTicketUsersMap($allTicketIds, 2);
+        $groupsMap = self::fetchTicketGroupsMap($allTicketIds, 2);
+        $followupsMap = self::fetchFollowupCounts($allTicketIds);
+        $tasksMap = self::fetchTaskCounts($allTicketIds);
 
         $excludedFormKeys = PluginConfig::getExcludedFormKeys();
         $ignorePendingSla = PluginConfig::getInt('ignore_pending_sla', 1) === 1;
@@ -565,6 +573,152 @@ final class FormTicketRepository
             $totalTickets++;
         }
 
+        // Card dedicado "Chamados Observados" (chamados de outros setores onde o grupo está como Observador)
+        if ($observedTickets !== []) {
+            $obsCategory = 'Observados pelo grupo';
+            $categoriesSet[$obsCategory] = $obsCategory;
+
+            if ($categoryFilter === '' || $categoryFilter === $obsCategory) {
+                $obsCard = [
+                    'form_key'        => 'observed',
+                    'form_id'         => 0,
+                    'source'          => 'observed',
+                    'form_name'       => 'Chamados Observados',
+                    'form_category'   => $obsCategory,
+                    'description'     => 'Chamados atribuídos a outros grupos em que o seu setor acompanha como observador.',
+                    'code'            => 'OBS',
+                    'is_fallback'     => false,
+                    'is_observed'     => true,
+                    'total'           => 0,
+                    'status_new'      => 0,
+                    'status_assign'   => 0,
+                    'status_pending'  => 0,
+                    'unassigned'      => 0,
+                    'overdue'         => 0,
+                    'warning'         => 0,
+                    'oldest_creation' => '',
+                    'tickets'         => [],
+                ];
+
+                foreach ($observedTickets as $row) {
+                    $ticketId = (int) $row['id'];
+                    $itilCatId = (int) ($row['itilcategories_id'] ?? 0);
+                    $itilCatName = html_entity_decode(trim((string) ($row['category_name'] ?? '')), ENT_QUOTES, 'UTF-8');
+                    if ($itilCatName === '') {
+                        $itilCatName = 'Sem categoria';
+                    }
+
+                    $formInfo = $formMap[$ticketId] ?? [
+                        'key'         => 'none',
+                        'id'          => 0,
+                        'source'      => 'none',
+                        'name'        => 'Sem Formulário (Geral)',
+                        'category'    => 'Chamados sem formulário',
+                        'description' => '',
+                    ];
+
+                    $requesters = $requestersMap[$ticketId] ?? [];
+                    $technicians = $techniciansMap[$ticketId] ?? [];
+                    $ticketGroups = $groupsMap[$ticketId] ?? [];
+
+                    $requesterLabel = $requesters !== [] ? implode(', ', $requesters) : 'Sem requerente';
+                    $techLabel = $technicians !== [] ? implode(', ', $technicians) : 'Não atribuído';
+                    $groupLabel = $ticketGroups !== [] ? implode(', ', $ticketGroups) : 'Sem grupo atribuído';
+
+                    if ($searchLower !== '') {
+                        $haystack = mb_strtolower(
+                            '#' . $ticketId . ' '
+                            . (string) $row['name'] . ' '
+                            . 'chamados observados '
+                            . $obsCategory . ' '
+                            . (string) $formInfo['name'] . ' '
+                            . $requesterLabel . ' '
+                            . $techLabel . ' '
+                            . $groupLabel . ' '
+                            . $itilCatName,
+                            'UTF-8'
+                        );
+                        if (!str_contains($haystack, $searchLower)) {
+                            continue;
+                        }
+                    }
+
+                    $status = (int) $row['status'];
+                    $isOverdue = false;
+                    $isWarning = false;
+                    $ttrTs = !empty($row['time_to_resolve']) ? strtotime((string) $row['time_to_resolve']) : false;
+                    if (
+                        $ttrTs !== false
+                        && !in_array($status, [5, 6], true)
+                        && !($status === 4 && $ignorePendingSla)
+                    ) {
+                        $diff = $ttrTs - $now;
+                        if ($diff < 0) {
+                            $isOverdue = true;
+                        } elseif ($diff <= 7200) {
+                            $isWarning = true;
+                        }
+                    }
+
+                    $isUnassigned = ($technicians === []);
+
+                    $obsCard['total']++;
+                    if ($status === 1) {
+                        $obsCard['status_new']++;
+                        $totalNew++;
+                    } elseif ($status === 2 || $status === 3) {
+                        $obsCard['status_assign']++;
+                    } elseif ($status === 4) {
+                        $obsCard['status_pending']++;
+                        $totalPending++;
+                    }
+                    if ($isUnassigned) {
+                        $obsCard['unassigned']++;
+                        $totalUnassigned++;
+                    }
+                    if ($isOverdue) {
+                        $obsCard['overdue']++;
+                        $totalOverdue++;
+                    } elseif ($isWarning) {
+                        $obsCard['warning']++;
+                    }
+                    if ($obsCard['oldest_creation'] === '' || (string) $row['date_creation'] < $obsCard['oldest_creation']) {
+                        $obsCard['oldest_creation'] = (string) $row['date_creation'];
+                    }
+
+                    $obsCard['tickets'][] = [
+                        'id'               => $ticketId,
+                        'name'             => (string) $row['name'],
+                        'status'           => $status,
+                        'priority'         => (int) $row['priority'],
+                        'date_creation'    => (string) $row['date_creation'],
+                        'date_mod'         => (string) ($row['date_mod'] ?? ''),
+                        'time_to_resolve'  => $row['time_to_resolve'] !== null ? (string) $row['time_to_resolve'] : null,
+                        'itil_category_id' => $itilCatId,
+                        'itil_category'    => $itilCatName,
+                        'requester'        => $requesterLabel,
+                        'technician'       => $techLabel,
+                        'is_unassigned'    => $isUnassigned,
+                        'group_label'      => $groupLabel,
+                        'followups_count'  => $followupsMap[$ticketId] ?? 0,
+                        'tasks_count'      => $tasksMap[$ticketId] ?? 0,
+                        'is_overdue'       => $isOverdue,
+                        'is_warning'       => $isWarning,
+                        'form_key'         => (string) $formInfo['key'],
+                        'form_name'        => (string) $formInfo['name'],
+                        'form_category'    => (string) $formInfo['category'],
+                        'card_key'         => 'observed',
+                        'is_observed'      => true,
+                    ];
+                    $totalTickets++;
+                }
+
+                if ($obsCard['total'] > 0) {
+                    $cardsByKey['observed'] = $obsCard;
+                }
+            }
+        }
+
         // Ordenar chamados dentro de cada card (SLA vencida primeiro, depois mais recente)
         foreach ($cardsByKey as &$card) {
             usort($card['tickets'], static function (array $a, array $b): int {
@@ -585,10 +739,26 @@ final class FormTicketRepository
         $cards = array_values($cardsByKey);
         usort($cards, static function (array $a, array $b) use ($sort): int {
             if ($sort !== 'alpha') {
-                $aNone = !empty($a['is_fallback']) ? 1 : 0;
-                $bNone = !empty($b['is_fallback']) ? 1 : 0;
-                if ($aNone !== $bNone) {
-                    return $aNone <=> $bNone;
+                // Ordem de prioridade visual: 0 = cards regulares, 1 = Chamados Observados, 2 = Sem Formulário/Categoria
+                $rank = static function (array $item): int {
+                    if (!empty($item['is_fallback'])) {
+                        return 2;
+                    }
+                    if (!empty($item['is_observed'])) {
+                        return 1;
+                    }
+                    return 0;
+                };
+                $cmpRank = $rank($a) <=> $rank($b);
+                if ($cmpRank !== 0 && $sort !== 'urgent') {
+                    return $cmpRank;
+                }
+                if ($sort === 'urgent') {
+                    $aFall = !empty($a['is_fallback']) ? 1 : 0;
+                    $bFall = !empty($b['is_fallback']) ? 1 : 0;
+                    if ($aFall !== $bFall) {
+                        return $aFall <=> $bFall;
+                    }
                 }
             }
 
@@ -760,13 +930,14 @@ final class FormTicketRepository
      * @param list<int> $groupIds
      * @return array<string, int>
      */
-    private static function scopeCounts(array $groupIds): array
+    private static function scopeCounts(array $groupIds, bool $includeObserved = true): array
     {
         $groupList = implode(',', $groupIds);
         $entities = self::entitySql('t');
         $currentUserId = Rights::currentUserId();
         $solvedDays = PluginConfig::getInt('solved_days', 30);
         $solvedSince = date('Y-m-d 00:00:00', strtotime("-{$solvedDays} days"));
+        $groupTypes = $includeObserved ? '2, 3' : '2';
 
         $openSql = "SELECT
                 COUNT(*) AS total_open,
@@ -786,7 +957,7 @@ final class FormTicketRepository
               AND {$entities}
               AND EXISTS (
                   SELECT 1 FROM glpi_groups_tickets gt
-                  WHERE gt.tickets_id = t.id AND gt.type = 2 AND gt.groups_id IN ({$groupList})
+                  WHERE gt.tickets_id = t.id AND gt.type IN ({$groupTypes}) AND gt.groups_id IN ({$groupList})
               )";
 
         $openRow = self::fetch($openSql)[0] ?? [];
@@ -799,7 +970,7 @@ final class FormTicketRepository
               AND {$entities}
               AND EXISTS (
                   SELECT 1 FROM glpi_groups_tickets gt
-                  WHERE gt.tickets_id = t.id AND gt.type = 2 AND gt.groups_id IN ({$groupList})
+                  WHERE gt.tickets_id = t.id AND gt.type IN ({$groupTypes}) AND gt.groups_id IN ({$groupList})
               )";
 
         $solvedRow = self::fetch($solvedSql)[0] ?? [];
@@ -815,7 +986,7 @@ final class FormTicketRepository
     }
 
     /**
-     * Busca os chamados do(s) grupo(s) conforme o escopo selecionado.
+     * Busca os chamados atribuídos ao(s) grupo(s) conforme o escopo selecionado.
      *
      * @param list<int> $groupIds
      * @return list<array<string, mixed>>
@@ -824,41 +995,15 @@ final class FormTicketRepository
     {
         $groupList = implode(',', $groupIds);
         $entities = self::entitySql('t');
-        $currentUserId = Rights::currentUserId();
 
-        $where = [
+        $where = array_merge([
             't.is_deleted = 0',
             $entities,
             "EXISTS (
                 SELECT 1 FROM glpi_groups_tickets gt
                 WHERE gt.tickets_id = t.id AND gt.type = 2 AND gt.groups_id IN ({$groupList})
             )",
-        ];
-
-        if ($scope === 'processing') {
-            $where[] = 't.status IN (1, 2, 3)';
-        } elseif ($scope === 'pending') {
-            $where[] = 't.status = 4';
-        } elseif ($scope === 'unassigned') {
-            $where[] = 't.status NOT IN (5, 6)';
-            $where[] = 'NOT EXISTS (
-                SELECT 1 FROM glpi_tickets_users tu
-                WHERE tu.tickets_id = t.id AND tu.type = 2
-            )';
-        } elseif ($scope === 'mine') {
-            $where[] = 't.status NOT IN (5, 6)';
-            $where[] = "EXISTS (
-                SELECT 1 FROM glpi_tickets_users tu
-                WHERE tu.tickets_id = t.id AND tu.type = 2 AND tu.users_id = {$currentUserId}
-            )";
-        } elseif ($scope === 'solved') {
-            $solvedDays = PluginConfig::getInt('solved_days', 30);
-            $solvedSince = date('Y-m-d 00:00:00', strtotime("-{$solvedDays} days"));
-            $where[] = 't.status IN (5, 6)';
-            $where[] = "COALESCE(t.solvedate, t.closedate, t.date_mod) >= '{$solvedSince}'";
-        } else {
-            $where[] = 't.status NOT IN (5, 6)';
-        }
+        ], self::scopeWhereClauses($scope));
 
         $sql = "SELECT
                 t.id,
@@ -877,6 +1022,90 @@ final class FormTicketRepository
             LIMIT 2500";
 
         return self::fetch($sql);
+    }
+
+    /**
+     * Busca chamados em que o(s) grupo(s) do colaborador estão como Observador (type = 3)
+     * e NÃO estão como grupo atribuído (type = 2), evitando duplicidade com os cards principais.
+     *
+     * @param list<int> $groupIds
+     * @return list<array<string, mixed>>
+     */
+    private static function fetchObservedTicketsForScope(array $groupIds, string $scope): array
+    {
+        $groupList = implode(',', $groupIds);
+        $entities = self::entitySql('t');
+
+        $where = array_merge([
+            't.is_deleted = 0',
+            $entities,
+            "EXISTS (
+                SELECT 1 FROM glpi_groups_tickets gt
+                WHERE gt.tickets_id = t.id AND gt.type = 3 AND gt.groups_id IN ({$groupList})
+            )",
+            "NOT EXISTS (
+                SELECT 1 FROM glpi_groups_tickets gt_assign
+                WHERE gt_assign.tickets_id = t.id AND gt_assign.type = 2 AND gt_assign.groups_id IN ({$groupList})
+            )",
+        ], self::scopeWhereClauses($scope));
+
+        $sql = "SELECT
+                t.id,
+                t.name,
+                t.status,
+                t.priority,
+                t.date_creation,
+                t.date_mod,
+                t.time_to_resolve,
+                t.itilcategories_id,
+                COALESCE(NULLIF(c.completename, ''), c.name, 'Sem categoria') AS category_name
+            FROM glpi_tickets t
+            LEFT JOIN glpi_itilcategories c ON c.id = t.itilcategories_id
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY t.date_creation DESC
+            LIMIT 1000";
+
+        return self::fetch($sql);
+    }
+
+    /** @return list<string> */
+    private static function scopeWhereClauses(string $scope): array
+    {
+        $currentUserId = Rights::currentUserId();
+
+        if ($scope === 'processing') {
+            return ['t.status IN (1, 2, 3)'];
+        }
+        if ($scope === 'pending') {
+            return ['t.status = 4'];
+        }
+        if ($scope === 'unassigned') {
+            return [
+                't.status NOT IN (5, 6)',
+                'NOT EXISTS (
+                    SELECT 1 FROM glpi_tickets_users tu
+                    WHERE tu.tickets_id = t.id AND tu.type = 2
+                )',
+            ];
+        }
+        if ($scope === 'mine') {
+            return [
+                't.status NOT IN (5, 6)',
+                "EXISTS (
+                    SELECT 1 FROM glpi_tickets_users tu
+                    WHERE tu.tickets_id = t.id AND tu.type = 2 AND tu.users_id = {$currentUserId}
+                )",
+            ];
+        }
+        if ($scope === 'solved') {
+            $solvedDays = PluginConfig::getInt('solved_days', 30);
+            $solvedSince = date('Y-m-d 00:00:00', strtotime("-{$solvedDays} days"));
+            return [
+                't.status IN (5, 6)',
+                "COALESCE(t.solvedate, t.closedate, t.date_mod) >= '{$solvedSince}'",
+            ];
+        }
+        return ['t.status NOT IN (5, 6)'];
     }
 
     /**

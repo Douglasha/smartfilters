@@ -39,7 +39,8 @@ try {
     $tickets = $result['tickets'];
     $card = $result['card'];
     $ignorePendingSla = PluginConfig::getInt('ignore_pending_sla', 1) === 1;
-    $allowQuickChange = Rights::canQuickChangeCategory();
+    $isObserved = ($formKey === 'observed');
+    $allowQuickChange = Rights::canQuickChangeCategory() && !$isObserved;
     $isCategoryMode = ($groupBy === 'category') || str_starts_with($formKey, 'cat:');
 
     if ($tickets === []) {
@@ -113,10 +114,13 @@ try {
         echo '<a href="' . View::e($url) . '" target="_blank" class="font-weight-semibold text-primary text-decoration-none d-block">';
         echo View::e($ticket['name']) . ' <span class="text-secondary fw-normal small" title="Acompanhamentos - Tarefas">' . $countsBadge . '</span>';
         echo '</a>';
+        if ($isObserved && !empty($ticket['group_label'])) {
+            echo '<div class="mt-1"><span class="badge bg-purple-lt text-purple"><i class="ti ti-users-group me-1"></i>Grupo responsável: ' . View::e($ticket['group_label']) . '</span></div>';
+        }
         if (!empty($ticket['itil_category']) && $ticket['itil_category'] !== 'Sem categoria') {
             echo '<div class="text-secondary small"><i class="ti ti-tag me-1"></i>' . View::e($ticket['itil_category']) . '</div>';
         }
-        if ($isCategoryMode && !empty($ticket['form_key']) && $ticket['form_key'] !== 'none') {
+        if (($isCategoryMode || $isObserved) && !empty($ticket['form_key']) && $ticket['form_key'] !== 'none') {
             echo '<div class="text-secondary small"><i class="ti ti-forms me-1"></i>Formulário: ' . View::e($ticket['form_name']) . '</div>';
         }
         echo '</td>';

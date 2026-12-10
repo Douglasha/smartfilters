@@ -2,6 +2,14 @@
 
 Todas as alterações relevantes do plugin **Filtros por Formulário (`smartfilters`)** serão documentadas neste arquivo.
 
+## [1.2.0] - 2026-12-10
+
+### Adicionado
+- **Card "Chamados Observados"**: card dedicado (ícone de olho e destaque roxo) exibindo chamados atribuídos a outros setores em que o grupo do colaborador está vinculado como **Observador** (`glpi_groups_tickets.type = 3`), sem duplicar chamados já atribuídos ao próprio grupo.
+- **Identificação do Grupo Responsável**: nos chamados observados (tanto no card *Cards Home* quanto no modal *Ver todos*), exibe o nome do grupo atualmente responsável pelo atendimento e o formulário de origem.
+- **Configuração opcional**: novo switch *"Exibir card Chamados Observados"* em *Configurações* (`show_observed_card`, ativado por padrão).
+- **Metadados GitHub completos**: adicionadas tags `<issues>`, `<readme>` e `<download>` em `smartfilters.xml`, bloco `support` em `composer.json` e atalhos rápidos para GitHub / Issues / Documentação no rodapé da tela de configurações.
+
 ## [1.1.1] - 2026-12-10
 
 ### Alterado

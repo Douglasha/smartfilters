@@ -71,6 +71,13 @@ final class ConfigPage
         echo '<label class="form-check-label" for="show_without_form">Mostrar por padrão o card agrupando chamados sem formulário (ou sem categoria ITIL no modo Categoria).</label>';
         echo '</div></div>';
 
+        echo '<div class="col-12 col-md-6"><label class="form-label">Exibir card "Chamados Observados"</label>';
+        echo '<div class="form-check form-switch mt-2">';
+        $checkedObserved = PluginConfig::getInt('show_observed_card', 1) ? ' checked' : '';
+        echo '<input class="form-check-input" type="checkbox" name="show_observed_card" value="1" id="show_observed_card"' . $checkedObserved . '>';
+        echo '<label class="form-check-label" for="show_observed_card">Mostrar um card dedicado com chamados de outros setores em que o grupo do colaborador está vinculado como <strong>Observador</strong>.</label>';
+        echo '</div></div>';
+
         echo '<div class="col-12 col-md-6"><label class="form-label">Pausar alerta de SLA em chamados pendentes</label>';
         echo '<div class="form-check form-switch mt-2">';
         $checkedPending = PluginConfig::getInt('ignore_pending_sla', 1) ? ' checked' : '';
@@ -145,8 +152,13 @@ final class ConfigPage
         echo '</select>';
         echo '<div class="form-hint">Selecione formulários internos ou de teste que <strong>não devem gerar cards</strong> no modo Formulário. Segure Ctrl para selecionar múltiplos.</div></div>';
 
-        echo '</div></div><div class="card-footer d-flex justify-content-between align-items-center">';
+        echo '</div></div><div class="card-footer d-flex flex-wrap justify-content-between align-items-center gap-2">';
+        echo '<div class="d-flex align-items-center gap-2">';
         echo '<a href="dashboard.php" class="btn btn-outline-secondary"><i class="ti ti-arrow-left me-1"></i>Voltar ao Painel</a>';
+        echo '<a href="https://github.com/Douglasha/smartfilters" target="_blank" rel="noopener" class="btn btn-ghost-secondary btn-sm" title="Repositório GitHub"><i class="ti ti-brand-github me-1"></i>GitHub</a>';
+        echo '<a href="https://github.com/Douglasha/smartfilters/issues" target="_blank" rel="noopener" class="btn btn-ghost-secondary btn-sm" title="Reportar erro ou melhoria"><i class="ti ti-bug me-1"></i>Issues</a>';
+        echo '<a href="https://github.com/Douglasha/smartfilters/blob/main/README.md" target="_blank" rel="noopener" class="btn btn-ghost-secondary btn-sm" title="Documentação"><i class="ti ti-book me-1"></i>Docs</a>';
+        echo '</div>';
         echo '<button class="btn btn-primary" name="save" value="1"><i class="ti ti-device-floppy me-1"></i>Salvar Configurações</button>';
         echo '<input type="hidden" name="_glpi_csrf_token" value="' . View::e(Session::getNewCSRFToken()) . '">';
         echo '</div></div></form></div>';

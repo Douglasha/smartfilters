@@ -4,6 +4,11 @@
   "type": "glpi-plugin",
   "license": "GPL-3.0-or-later",
   "homepage": "https://github.com/Douglasha/smartfilters",
+  "support": {
+    "issues": "https://github.com/Douglasha/smartfilters/issues",
+    "source": "https://github.com/Douglasha/smartfilters",
+    "docs": "https://github.com/Douglasha/smartfilters/blob/main/README.md"
+  },
   "authors": [
     {
       "name": "Douglas Amaral",

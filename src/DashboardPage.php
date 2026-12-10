@@ -392,14 +392,20 @@ final class DashboardPage
             $overdue = (int) $card['overdue'];
             $unassigned = (int) $card['unassigned'];
             $isFallback = !empty($card['is_fallback']) || $formKey === 'none' || $formKey === 'cat:none';
+            $isObserved = !empty($card['is_observed']) || $formKey === 'observed';
 
             $visibleTickets = array_slice($card['tickets'], 0, $ticketsPerCard);
             $hasMore = $total > count($visibleTickets);
-            $cardBorder = $overdue > 0 ? 'sf-card-overdue' : '';
-            $accentClass = View::formAccentClass($isFallback ? 'none' : $formKey);
-            $iconName = $isFallback
-                ? ($isCategoryMode ? 'ti-tag-off' : 'ti-ticket')
-                : ($isCategoryMode ? 'ti-category-2' : 'ti-forms');
+            $cardBorder = $overdue > 0
+                ? 'sf-card-overdue'
+                : ($isObserved ? 'sf-card-observed' : '');
+            $accentClass = View::formAccentClass($isObserved ? 'observed' : ($isFallback ? 'none' : $formKey));
+            $iconName = $isObserved
+                ? 'ti-eye'
+                : ($isFallback
+                    ? ($isCategoryMode ? 'ti-tag-off' : 'ti-ticket')
+                    : ($isCategoryMode ? 'ti-category-2' : 'ti-forms'));
+            $showQuickCol = $allowQuickChange && !$isObserved;
 
             echo '<div class="' . $colClass . '">';
             echo '<div class="card sf-card-surface sf-form-card shadow-sm h-100 ' . $cardBorder . '">';
@@ -413,7 +419,8 @@ final class DashboardPage
             echo View::e($formName);
             echo '</div>';
             echo '<div class="text-secondary sf-form-card-sub text-truncate">';
-            echo '<i class="ti ' . ($isCategoryMode ? 'ti-hierarchy-2' : 'ti-folder') . ' me-1"></i>' . View::e($formCategory);
+            $subIcon = $isObserved ? 'ti-eye' : ($isCategoryMode ? 'ti-hierarchy-2' : 'ti-folder');
+            echo '<i class="ti ' . $subIcon . ' me-1"></i>' . View::e($formCategory);
             echo '</div></div></div>';
 
             echo '<div class="d-flex align-items-center gap-1 flex-shrink-0">';
@@ -453,7 +460,7 @@ final class DashboardPage
             echo '<th style="width: 23%;">Requerente</th>';
             echo '<th style="width: 22%;">Situação / Técnico</th>';
             echo '<th>Descrição</th>';
-            if ($allowQuickChange) {
+            if ($showQuickCol) {
                 echo '<th class="text-end" style="width: 42px;" title="Trocar categoria ITIL / mover de card"></th>';
             }
             echo '</tr></thead>';
@@ -507,7 +514,19 @@ final class DashboardPage
                 echo View::e($ticket['name']) . ' <span class="text-secondary fw-normal sf-tiny" title="Acompanhamentos - Tarefas">' . $countsText . '</span>';
                 echo '</a>';
 
-                if ($isCategoryMode) {
+                if ($isObserved) {
+                    echo '<div class="d-flex flex-wrap align-items-center gap-1 mt-1">';
+                    if (!empty($ticket['group_label'])) {
+                        echo '<span class="badge bg-purple-lt text-purple sf-meta-pill text-truncate" style="max-width: 240px;" title="Grupo responsável: ' . View::e($ticket['group_label']) . '"><i class="ti ti-users-group me-1"></i>' . View::e($ticket['group_label']) . '</span>';
+                    }
+                    if (!empty($ticket['form_key']) && $ticket['form_key'] !== 'none') {
+                        echo '<span class="badge bg-azure-lt text-azure sf-meta-pill text-truncate" style="max-width: 190px;" title="Formulário: ' . View::e($ticket['form_name']) . '"><i class="ti ti-forms me-1"></i>' . View::e($ticket['form_name']) . '</span>';
+                    }
+                    if ($slaHtml !== '') {
+                        echo $slaHtml;
+                    }
+                    echo '</div>';
+                } elseif ($isCategoryMode) {
                     echo '<div class="d-flex flex-wrap align-items-center gap-1 mt-1">';
                     if (!empty($ticket['itil_category']) && $ticket['itil_category'] !== 'Sem categoria') {
                         echo '<span class="badge bg-secondary-lt text-secondary sf-meta-pill text-truncate" style="max-width: 240px;" title="Categoria ITIL: ' . View::e($ticket['itil_category']) . '"><i class="ti ti-tag me-1"></i>' . View::e($ticket['itil_category']) . '</span>';
@@ -525,7 +544,7 @@ final class DashboardPage
                 echo '</td>';
 
                 // Coluna Botão de Troca Rápida de Categoria
-                if ($allowQuickChange) {
+                if ($showQuickCol) {
                     echo '<td class="align-top pt-2 text-end">';
                     echo '<button type="button" class="btn btn-xs btn-icon btn-ghost-secondary sf-quick-cat-trigger" title="Trocar categoria ITIL / mover de card" data-ticket-id="' . $tid . '" data-ticket-name="' . View::e($ticket['name']) . '" data-current-cat-id="' . (int) ($ticket['itil_category_id'] ?? 0) . '" data-current-cat-name="' . View::e($ticket['itil_category']) . '" data-form-name="' . View::e($ticket['form_name'] ?? '') . '">';
                     echo '<i class="ti ti-arrows-left-right"></i></button>';
@@ -543,7 +562,9 @@ final class DashboardPage
             if ($hasMore) {
                 echo 'Exibindo <strong>' . count($visibleTickets) . '</strong> de <strong>' . $total . '</strong> chamados';
             } else {
-                $unit = $isCategoryMode ? 'nesta categoria' : 'neste formulário';
+                $unit = $isObserved
+                    ? 'observado' . ($total > 1 ? 's' : '') . ' pelo grupo'
+                    : ($isCategoryMode ? 'nesta categoria' : 'neste formulário');
                 echo '<strong>' . $total . '</strong> chamado' . ($total > 1 ? 's' : '') . ' ' . $unit;
             }
             echo '</span>';
@@ -582,12 +603,17 @@ final class DashboardPage
             $overdue = (int) $card['overdue'];
             $unassigned = (int) $card['unassigned'];
             $isFallback = !empty($card['is_fallback']) || $formKey === 'none' || $formKey === 'cat:none';
+            $isObserved = !empty($card['is_observed']) || $formKey === 'observed';
 
-            $accentClass = View::formAccentClass($isFallback ? 'none' : $formKey);
-            $iconName = $isFallback
-                ? ($isCategoryMode ? 'ti-tag-off' : 'ti-ticket')
-                : ($isCategoryMode ? 'ti-category-2' : 'ti-forms');
-            $borderClass = $overdue > 0 ? 'border-danger' : '';
+            $accentClass = View::formAccentClass($isObserved ? 'observed' : ($isFallback ? 'none' : $formKey));
+            $iconName = $isObserved
+                ? 'ti-eye'
+                : ($isFallback
+                    ? ($isCategoryMode ? 'ti-tag-off' : 'ti-ticket')
+                    : ($isCategoryMode ? 'ti-category-2' : 'ti-forms'));
+            $borderClass = $overdue > 0
+                ? 'border-danger'
+                : ($isObserved ? 'sf-card-observed' : '');
 
             echo '<div class="col-12 col-sm-6 col-lg-4 col-xl-3">';
             echo '<div class="card sf-card-surface sf-catalog-card shadow-sm h-100 sf-open-modal ' . $borderClass . '" role="button" tabindex="0" data-form-key="' . View::e($formKey) . '" data-form-name="' . View::e($formName) . '" data-form-category="' . View::e($formCategory) . '">';
@@ -600,7 +626,8 @@ final class DashboardPage
             echo '<h3 class="card-title m-0 fs-3 sf-clamp-2" title="' . View::e($formName) . '">' . View::e($formName) . '</h3>';
             echo '<span class="badge sf-count-pill rounded-pill flex-shrink-0">' . $total . '</span>';
             echo '</div>';
-            echo '<div class="text-secondary small mt-1 text-truncate"><i class="ti ' . ($isCategoryMode ? 'ti-hierarchy-2' : 'ti-folder') . ' me-1"></i>' . View::e($formCategory) . '</div>';
+            $subIcon = $isObserved ? 'ti-eye' : ($isCategoryMode ? 'ti-hierarchy-2' : 'ti-folder');
+            echo '<div class="text-secondary small mt-1 text-truncate"><i class="ti ' . $subIcon . ' me-1"></i>' . View::e($formCategory) . '</div>';
             echo '</div></div>';
 
             if ($description !== '') {
@@ -744,6 +771,9 @@ final class DashboardPage
         }
         .sf-form-card.sf-card-overdue {
             border-top: 3px solid #d63939;
+        }
+        .sf-card-observed {
+            border-top: 3px solid #ae3ec9 !important;
         }
         .sf-form-card-header {
             background-color: rgba(32, 107, 196, 0.03);
@@ -1387,12 +1417,14 @@ final class DashboardPage
                 if (!formKey || !modalEl) return;
                 lastOpenedCardModal = { formKey: formKey, formName: formName, formCategory: formCategory };
 
-                var iconCls = state.groupBy === "category" ? "ti-category-2" : "ti-forms";
+                var iconCls = formKey === "observed"
+                    ? "ti-eye text-purple"
+                    : (state.groupBy === "category" ? "ti-category-2 text-primary" : "ti-forms text-primary");
                 if (modalTitle) {
                     var catBadge = formCategory
                         ? ' <span class="badge bg-secondary-lt text-secondary fs-5 ms-1">' + escapeHtml(formCategory) + '</span>'
                         : '';
-                    modalTitle.innerHTML = '<i class="ti ' + iconCls + ' text-primary"></i><span>' + escapeHtml(formName || "Card") + '</span>' + catBadge;
+                    modalTitle.innerHTML = '<i class="ti ' + iconCls + '"></i><span>' + escapeHtml(formName || "Card") + '</span>' + catBadge;
                 }
                 if (modalBody) {
                     modalBody.innerHTML = '<div class="p-5 text-center text-secondary"><div class="spinner-border text-primary me-2" role="status"></div>Carregando chamados...</div>';
