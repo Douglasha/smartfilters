@@ -39,7 +39,7 @@ try {
     $tickets = $result['tickets'];
     $card = $result['card'];
     $ignorePendingSla = PluginConfig::getInt('ignore_pending_sla', 1) === 1;
-    $allowQuickChange = PluginConfig::getInt('allow_quick_category_change', 1) === 1;
+    $allowQuickChange = Rights::canQuickChangeCategory();
     $isCategoryMode = ($groupBy === 'category') || str_starts_with($formKey, 'cat:');
 
     if ($tickets === []) {

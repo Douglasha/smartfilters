@@ -116,7 +116,7 @@ final class ConfigPage
         echo '<div class="form-check form-switch mt-1">';
         $checkedQuick = PluginConfig::getInt('allow_quick_category_change', 1) ? ' checked' : '';
         echo '<input class="form-check-input" type="checkbox" name="allow_quick_category_change" value="1" id="allow_quick_category_change"' . $checkedQuick . '>';
-        echo '<label class="form-check-label" for="allow_quick_category_change">Permitir trocar a Categoria ITIL do chamado diretamente pelo botão <strong>⇄</strong> no card (respeitando permissões de edição do GLPI e registrando no histórico do chamado).</label>';
+        echo '<label class="form-check-label" for="allow_quick_category_change">Habilitar o botão <strong>⇄</strong> para troca rápida da Categoria ITIL direto no card. A exibição é liberada por perfil em <strong>Administração &gt; Perfis &gt; Filtros por Formulário</strong> (permissão <em>Trocar categoria</em>).</label>';
         echo '</div></div>';
 
         $aliasesText = PluginConfig::getString('category_aliases', '');

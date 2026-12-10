@@ -65,8 +65,9 @@ final class Profile extends \Profile
             'label'    => self::getTypeName(),
             'field'    => Rights::RIGHT_NAME,
             'rights'   => [
-                READ   => 'Visualizar',
-                UPDATE => 'Configurar',
+                READ                                => 'Visualizar',
+                Rights::RIGHT_QUICK_CHANGE_CATEGORY => 'Trocar categoria (⇄)',
+                UPDATE                              => 'Configurar',
             ],
         ]];
     }
@@ -88,7 +89,7 @@ final class Profile extends \Profile
 
             $profileId = (int) ($_SESSION['glpiactiveprofile']['id'] ?? 0);
             if ($profileId > 0) {
-                $grantedRights = READ | UPDATE;
+                $grantedRights = READ | UPDATE | Rights::RIGHT_QUICK_CHANGE_CATEGORY;
                 $DB->update(
                     ProfileRight::getTable(),
                     ['rights' => $grantedRights],

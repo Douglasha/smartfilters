@@ -8,7 +8,7 @@ Plugin de **filtros avançados** para o GLPI (compatível com **GLPI 11 Formulá
 
 - **Separação Automática por Formulário Respondido**: Agrupa os chamados em cards individuais por formulário (ex.: *Valor de coparticipação*, *Nota Avulsa*, *Reembolso*, *Manutenção Prestadores*, *Suporte Técnico e Service Desk*, etc.), exibindo a categoria do catálogo de serviços e contadores por status.
 - **Modo Híbrido por Categoria ITIL (ideal para TI)**: Permite configurar grupos específicos (ex.: *TI*) para abrir automaticamente agrupados por **Categoria ITIL** em um nível da árvore (ex.: Nível 2 de `T.I > ST > ...` gerando cards para `BD`, `DV`, `IR`, `SI`, `ST`, `TR`), com suporte a nomes amigáveis opcionais e alternador rápido `Formulário | Categoria` no topo.
-- **Troca Rápida de Categoria / Mover de Card (`⇄`)**: Botão direto na linha do chamado (e no modal *Ver todos*) com atalhos por área para reclassificar a categoria ITIL sem sair do painel, gravando no histórico oficial do GLPI e movendo o chamado de card imediatamente.
+- **Troca Rápida de Categoria / Mover de Card (`⇄`) com Controle por Perfil**: Botão direto na linha do chamado (e no modal *Ver todos*) com atalhos por área para reclassificar a categoria ITIL sem sair do painel, liberado apenas para perfis com a permissão **Trocar categoria (⇄)** marcada em *Administração > Perfis*, gravando no histórico oficial do GLPI e movendo o chamado de card imediatamente.
 - **Filtro Automático pelo Grupo do Colaborador**: Cada usuário visualiza automaticamente apenas os chamados atribuídos aos seus grupos técnicos no GLPI (com seletor para alternar entre grupos se participar de mais de um; **Super-Admin** pode alternar entre todos os grupos da entidade ativa).
 - **Abas de Visão Estilo Página Home**:
   - **Todos em aberto** (Novos, Em atendimento, Planejados e Pendentes)
@@ -64,7 +64,7 @@ smartfilters/
 1. Copie a pasta `smartfilters` para o diretório `plugins/` da sua instalação do GLPI (`plugins/smartfilters`).
 2. Acesse o GLPI como **Super-Admin** e vá em **Configurar > Plugins**.
 3. Localize **Filtros por Formulário**, clique em **Instalar** e depois em **Ativar**.
-4. Acesse **Administração > Perfis**, abra os perfis dos setores desejados e, na aba **Filtros por Formulário**, conceda permissão de **Visualizar** (e **Configurar** para administradores).
+4. Acesse **Administração > Perfis**, abra os perfis dos setores desejados e, na aba **Filtros por Formulário**, conceda permissão de **Visualizar** (marque **Trocar categoria (⇄)** apenas para os perfis autorizados a reclassificar chamados, como a equipe de TI, e **Configurar** para administradores).
 5. Acesse pelo menu **Ferramentas > Filtros por Formulário** (ou **Aplicações Unimed** quando o plugin `unimedhub` estiver ativo).
 
 ---

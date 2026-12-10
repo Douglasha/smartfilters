@@ -2,6 +2,11 @@
 
 Todas as alterações relevantes do plugin **Filtros por Formulário (`smartfilters`)** serão documentadas neste arquivo.
 
+## [1.1.1] - 2026-12-10
+
+### Alterado
+- **Controle de Troca Rápida por Perfil**: adicionada permissão granular **`Trocar categoria (⇄)`** na aba *Filtros por Formulário* em *Administração > Perfis* (`Rights::RIGHT_QUICK_CHANGE_CATEGORY`). Perfis sem essa permissão (como setores que não precisam reclassificar categorias) não veem o botão `⇄` nos cards nem no modal *Ver todos* e têm os endpoints `ajax/categories.php` e `ajax/change_category.php` bloqueados automaticamente.
+
 ## [1.1.0] - 2026-12-10
 
 ### Adicionado

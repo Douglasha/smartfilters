@@ -3,13 +3,12 @@
 include('../../../inc/includes.php');
 
 use GlpiPlugin\Smartfilters\FormTicketRepository;
-use GlpiPlugin\Smartfilters\PluginConfig;
 use GlpiPlugin\Smartfilters\Rights;
 
 header('Content-Type: application/json; charset=UTF-8');
 
 Session::checkLoginUser();
-if (!Rights::canView() || PluginConfig::getInt('allow_quick_category_change', 1) !== 1) {
+if (!Rights::canView() || !Rights::canQuickChangeCategory()) {
     http_response_code(403);
     echo json_encode(['success' => false, 'error' => 'Acesso negado']);
     exit;

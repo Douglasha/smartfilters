@@ -7,6 +7,7 @@ use Session;
 final class Rights
 {
     public const RIGHT_NAME = 'plugin_smartfilters_access';
+    public const RIGHT_QUICK_CHANGE_CATEGORY = CREATE;
 
     public static function canView(): bool
     {
@@ -18,6 +19,15 @@ final class Rights
     {
         return self::isSuperAdmin()
             || Session::haveRight(self::RIGHT_NAME, UPDATE);
+    }
+
+    public static function canQuickChangeCategory(): bool
+    {
+        if (PluginConfig::getInt('allow_quick_category_change', 1) !== 1) {
+            return false;
+        }
+        return self::isSuperAdmin()
+            || Session::haveRight(self::RIGHT_NAME, self::RIGHT_QUICK_CHANGE_CATEGORY);
     }
 
     public static function isSuperAdmin(): bool

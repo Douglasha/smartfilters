@@ -37,7 +37,7 @@ final class DashboardPage
 
         $data = FormTicketRepository::dashboard($selectedGroupIds, $filters);
         $refreshInterval = PluginConfig::getInt('refresh_interval', 60);
-        $allowQuickChange = PluginConfig::getInt('allow_quick_category_change', 1) === 1;
+        $allowQuickChange = Rights::canQuickChangeCategory();
         $groupBy = (string) $data['group_by'];
 
         self::styles();
@@ -375,7 +375,7 @@ final class DashboardPage
         $cardsPerRow = PluginConfig::getInt('cards_per_row', 2);
         $ticketsPerCard = PluginConfig::getInt('tickets_per_card', 8);
         $ignorePendingSla = PluginConfig::getInt('ignore_pending_sla', 1) === 1;
-        $allowQuickChange = PluginConfig::getInt('allow_quick_category_change', 1) === 1;
+        $allowQuickChange = Rights::canQuickChangeCategory();
         $isCategoryMode = ($groupBy === 'category');
 
         $colClass = match ($cardsPerRow) {
