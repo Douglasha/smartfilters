@@ -1,0 +1,21 @@
+{
+  "name": "unimed/smartfilters",
+  "description": "Filtros inteligentes no GLPI para visualizar e acessar chamados separados em cards por tipo de formulário respondido conforme o grupo do colaborador",
+  "type": "glpi-plugin",
+  "license": "GPL-3.0-or-later",
+  "homepage": "https://github.com/Douglasha/smartfilters",
+  "authors": [
+    {
+      "name": "Douglas Amaral",
+      "email": "douglas.henriqueamaral@gmail.com"
+    },
+    {
+      "name": "Gemini"
+    }
+  ],
+  "autoload": {
+    "psr-4": {
+      "GlpiPlugin\\Smartfilters\\": "src/"
+    }
+  }
+}

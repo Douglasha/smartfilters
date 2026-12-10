@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<root>
+  <name>Filtros por Formulário</name>
+  <key>smartfilters</key>
+  <state>stable</state>
+  <description>
+    <short>Filtros avançados com cards de chamados separados por tipo de formulário respondido.</short>
+    <long>Painel operacional no estilo da Visão do Grupo da página Home do GLPI, organizando automaticamente os chamados dos grupos do colaborador em cards por formulário do catálogo de serviços, com filtros por status, categoria, busca instantânea e acesso direto aos chamados.</long>
+  </description>
+  <homepage>https://github.com/Douglasha/smartfilters</homepage>
+  <download_url>https://github.com/Douglasha/smartfilters/releases</download_url>
+  <authors>
+    <author>Douglas Amaral</author>
+    <author>Gemini</author>
+  </authors>
+  <versions>
+    <version>
+      <num>1.0.0</num>
+      <compatibility>&gt;=10.0.0 &lt;12.0.0</compatibility>
+    </version>
+  </versions>
+  <langs><lang>pt_BR</lang></langs>
+  <license>GPLv3+</license>
+</root>

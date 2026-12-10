@@ -1,0 +1,19 @@
+# Vendor / Dependências locais
+vendor/
+composer.lock
+
+# IDEs e Editores
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Sistema Operacional
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs e Temporários
+*.log
+*.tmp
+*.bak
