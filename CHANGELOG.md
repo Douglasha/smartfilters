@@ -2,6 +2,15 @@
 
 Todas as alterações relevantes do plugin **Filtros por Formulário (`smartfilters`)** serão documentadas neste arquivo.
 
+## [1.1.0] - 2026-12-10
+
+### Adicionado
+- **Agrupamento Híbrido (Formulário vs Categoria ITIL)**: novo alternador rápido no cabeçalho (`Formulário | Categoria`) e configuração por grupo em *Configurações* para que setores específicos (como **TI**, com áreas `BD`, `DV`, `IR`, `SI`, `ST`, `TR`) abram automaticamente agrupados pela **Categoria ITIL** do chamado, mantendo os demais setores no agrupamento por **Formulário**.
+- **Configuração de Nível da Árvore e Aliases**: escolha do nível da árvore de `glpi_itilcategories` (ex.: Nível 2 em `T.I > ST > ...` gera o card `ST`) e mapeamento opcional de siglas para nomes amigáveis (`ST=Suporte Técnico (ST)`).
+- **Botão de Troca Rápida de Categoria (`⇄`)**: permite alterar a Categoria ITIL do chamado diretamente pelo card ou pelo modal *Ver todos*, com atalhos rápidos por área (`BD`, `DV`, `IR`, `SI`, `ST`, `TR`), busca instantânea, gravação nativa via `Ticket::update()` (preservando histórico e permissões do GLPI) e movimentação automática de card sem recarregar a página.
+- **Etiqueta de Formulário Original no Modo Categoria**: exibe de forma discreta o formulário originalmente respondido dentro de cada chamado mesmo quando agrupado por Categoria ITIL.
+- Novos endpoints AJAX: `ajax/categories.php` e `ajax/change_category.php`.
+
 ## [1.0.0] - 2026-12-10
 
 ### Adicionado

@@ -7,6 +7,8 @@ Plugin de **filtros avançados** para o GLPI (compatível com **GLPI 11 Formulá
 ## Principais Recursos
 
 - **Separação Automática por Formulário Respondido**: Agrupa os chamados em cards individuais por formulário (ex.: *Valor de coparticipação*, *Nota Avulsa*, *Reembolso*, *Manutenção Prestadores*, *Suporte Técnico e Service Desk*, etc.), exibindo a categoria do catálogo de serviços e contadores por status.
+- **Modo Híbrido por Categoria ITIL (ideal para TI)**: Permite configurar grupos específicos (ex.: *TI*) para abrir automaticamente agrupados por **Categoria ITIL** em um nível da árvore (ex.: Nível 2 de `T.I > ST > ...` gerando cards para `BD`, `DV`, `IR`, `SI`, `ST`, `TR`), com suporte a nomes amigáveis opcionais e alternador rápido `Formulário | Categoria` no topo.
+- **Troca Rápida de Categoria / Mover de Card (`⇄`)**: Botão direto na linha do chamado (e no modal *Ver todos*) com atalhos por área para reclassificar a categoria ITIL sem sair do painel, gravando no histórico oficial do GLPI e movendo o chamado de card imediatamente.
 - **Filtro Automático pelo Grupo do Colaborador**: Cada usuário visualiza automaticamente apenas os chamados atribuídos aos seus grupos técnicos no GLPI (com seletor para alternar entre grupos se participar de mais de um; **Super-Admin** pode alternar entre todos os grupos da entidade ativa).
 - **Abas de Visão Estilo Página Home**:
   - **Todos em aberto** (Novos, Em atendimento, Planejados e Pendentes)
@@ -29,8 +31,10 @@ Plugin de **filtros avançados** para o GLPI (compatível com **GLPI 11 Formulá
 ```text
 smartfilters/
 ├── ajax/
+│   ├── categories.php           # Endpoint JSON com categorias ITIL e atalhos de área
+│   ├── change_category.php      # Endpoint POST para troca rápida da categoria ITIL do chamado
 │   ├── data.php                 # Endpoint JSON para atualização assíncrona dos cards e filtros
-│   └── tickets.php              # Endpoint HTML para listagem completa no modal de cada formulário
+│   └── tickets.php              # Endpoint HTML para listagem completa no modal de cada card
 ├── front/
 │   ├── config.form.php          # Formulário de configuração do plugin
 │   └── dashboard.php            # Tela principal de Filtros por Formulário

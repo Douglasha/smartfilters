@@ -25,29 +25,31 @@ if (!empty($_GET['group_ids'])) {
 $selectedGroupIds = FormTicketRepository::resolveAllowedGroupIds($requestedGroupIds, $options['groups']);
 
 $formKey = isset($_GET['form_key']) ? trim((string) $_GET['form_key']) : '';
+$groupBy = isset($_GET['group_by']) ? trim((string) $_GET['group_by']) : '';
 $scope = isset($_GET['scope']) ? (string) $_GET['scope'] : PluginConfig::getString('default_scope', 'open');
 $search = isset($_GET['search']) ? trim((string) $_GET['search']) : '';
 
 if ($formKey === '') {
-    echo '<div class="alert alert-warning m-3">Formulário não informado.</div>';
+    echo '<div class="alert alert-warning m-3">Card não informado.</div>';
     exit;
 }
 
 try {
-    $result = FormTicketRepository::formTickets($selectedGroupIds, $formKey, $scope, $search);
+    $result = FormTicketRepository::formTickets($selectedGroupIds, $formKey, $scope, $search, $groupBy);
     $tickets = $result['tickets'];
     $card = $result['card'];
     $ignorePendingSla = PluginConfig::getInt('ignore_pending_sla', 1) === 1;
+    $allowQuickChange = PluginConfig::getInt('allow_quick_category_change', 1) === 1;
+    $isCategoryMode = ($groupBy === 'category') || str_starts_with($formKey, 'cat:');
 
     if ($tickets === []) {
         echo '<div class="p-5 text-center text-secondary">';
         echo '<i class="ti ti-circle-check fs-1 text-success d-block mb-2"></i>';
-        echo '<p class="m-0">Nenhum chamado encontrado para este formulário com os filtros atuais.</p>';
+        echo '<p class="m-0">Nenhum chamado encontrado neste card com os filtros atuais.</p>';
         echo '</div>';
         exit;
     }
 
-    // Resumo rápido no topo do modal
     if ($card !== null) {
         echo '<div class="px-3 py-2 bg-body-tertiary border-bottom d-flex flex-wrap align-items-center justify-content-between gap-2">';
         echo '<div class="d-flex flex-wrap align-items-center gap-2 small">';
@@ -82,7 +84,7 @@ try {
     echo '<th>Técnico</th>';
     echo '<th>Abertura</th>';
     echo '<th>SLA</th>';
-    echo '<th class="text-end" style="width: 90px;">Ação</th>';
+    echo '<th class="text-end" style="width: 150px;">Ações</th>';
     echo '</tr></thead>';
     echo '<tbody>';
 
@@ -97,32 +99,30 @@ try {
 
         echo '<tr class="' . $rowClass . '">';
 
-        // ID com quadrado de prioridade (estilo página Home)
         echo '<td class="text-nowrap">';
         echo '<a href="' . View::e($url) . '" target="_blank" class="sf-id-pill text-reset text-decoration-none" title="Prioridade: ' . View::e($prioLabel) . '">';
         echo '<span class="sf-prio-dot" style="background-color: ' . View::e($prioColor) . ';"></span>';
         echo '<span>ID: ' . $id . '</span>';
         echo '</a></td>';
 
-        // Requerente
         echo '<td class="small">';
         echo '<div class="d-flex align-items-center gap-1"><i class="ti ti-user text-secondary"></i><span>' . View::e($ticket['requester']) . '</span></div>';
         echo '</td>';
 
-        // Título / Descrição
         echo '<td>';
         echo '<a href="' . View::e($url) . '" target="_blank" class="font-weight-semibold text-primary text-decoration-none d-block">';
         echo View::e($ticket['name']) . ' <span class="text-secondary fw-normal small" title="Acompanhamentos - Tarefas">' . $countsBadge . '</span>';
         echo '</a>';
         if (!empty($ticket['itil_category']) && $ticket['itil_category'] !== 'Sem categoria') {
-            echo '<div class="text-secondary small">' . View::e($ticket['itil_category']) . '</div>';
+            echo '<div class="text-secondary small"><i class="ti ti-tag me-1"></i>' . View::e($ticket['itil_category']) . '</div>';
+        }
+        if ($isCategoryMode && !empty($ticket['form_key']) && $ticket['form_key'] !== 'none') {
+            echo '<div class="text-secondary small"><i class="ti ti-forms me-1"></i>Formulário: ' . View::e($ticket['form_name']) . '</div>';
         }
         echo '</td>';
 
-        // Status
         echo '<td class="text-nowrap">' . View::statusBadge((int) $ticket['status']) . '</td>';
 
-        // Técnico
         echo '<td class="small">';
         if (!empty($ticket['is_unassigned'])) {
             echo '<span class="badge bg-orange-lt text-orange"><i class="ti ti-user-off me-1"></i>Não atribuído</span>';
@@ -131,19 +131,21 @@ try {
         }
         echo '</td>';
 
-        // Abertura
         echo '<td class="small text-secondary text-nowrap" title="' . View::e(View::date($ticket['date_creation'])) . '">';
         echo View::e(View::relativeTime($ticket['date_creation']));
         echo '</td>';
 
-        // SLA
         echo '<td class="text-nowrap">' . ($slaHtml !== '' ? $slaHtml : '<span class="text-secondary">—</span>') . '</td>';
 
-        // Ação
-        echo '<td class="text-end">';
+        echo '<td class="text-end text-nowrap">';
+        echo '<div class="d-inline-flex align-items-center gap-1">';
+        if ($allowQuickChange) {
+            echo '<button type="button" class="btn btn-sm btn-outline-secondary sf-quick-cat-trigger" title="Trocar categoria ITIL / mover de card" data-ticket-id="' . $id . '" data-ticket-name="' . View::e($ticket['name']) . '" data-current-cat-id="' . (int) ($ticket['itil_category_id'] ?? 0) . '" data-current-cat-name="' . View::e($ticket['itil_category']) . '" data-form-name="' . View::e($ticket['form_name'] ?? '') . '">';
+            echo '<i class="ti ti-arrows-left-right"></i></button>';
+        }
         echo '<a href="' . View::e($url) . '" target="_blank" class="btn btn-sm btn-primary d-inline-flex align-items-center gap-1">';
         echo '<i class="ti ti-external-link"></i><span>Abrir</span></a>';
-        echo '</td>';
+        echo '</div></td>';
 
         echo '</tr>';
     }

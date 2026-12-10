@@ -45,6 +45,33 @@ final class FormTicketRepository
     }
 
     /**
+     * Lista todos os grupos técnicos do GLPI para uso na tela de configurações.
+     *
+     * @return array<int, string>
+     */
+    public static function allTechnicalGroups(): array
+    {
+        global $DB;
+
+        $where = [];
+        if ($DB->fieldExists('glpi_groups', 'is_assign')) {
+            $where[] = 'g.is_assign = 1';
+        }
+        $whereSql = $where !== [] ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $sql = "SELECT g.id, COALESCE(NULLIF(g.completename, ''), g.name) AS label
+            FROM glpi_groups g
+            {$whereSql}
+            ORDER BY label ASC";
+
+        $groups = [];
+        foreach (self::fetch($sql) as $row) {
+            $groups[(int) $row['id']] = (string) $row['label'];
+        }
+        return $groups;
+    }
+
+    /**
      * Sanitiza os grupos selecionados respeitando sempre a restrição do usuário logado.
      *
      * @param list<int> $requestedGroupIds
@@ -69,6 +96,149 @@ final class FormTicketRepository
 
         $filtered = array_values(array_intersect($requested, $allowedIds));
         return $filtered !== [] ? $filtered : $allowedIds;
+    }
+
+    /**
+     * Verifica se um chamado pertence a pelo menos um dos grupos permitidos ao usuário.
+     *
+     * @param list<int> $allowedGroupIds
+     */
+    public static function ticketBelongsToGroups(int $ticketId, array $allowedGroupIds): bool
+    {
+        if ($ticketId <= 0 || $allowedGroupIds === []) {
+            return false;
+        }
+        $groupList = implode(',', array_map('intval', $allowedGroupIds));
+        $sql = "SELECT 1 AS ok
+            FROM glpi_groups_tickets gt
+            WHERE gt.tickets_id = {$ticketId}
+              AND gt.type = 2
+              AND gt.groups_id IN ({$groupList})
+            LIMIT 1";
+        return self::fetch($sql) !== [];
+    }
+
+    /**
+     * Lista categorias ITIL disponíveis para o modal de troca rápida,
+     * já anotadas com a área/card correspondente ao nível configurado.
+     *
+     * @param list<int> $groupIds
+     * @return array{areas: list<array{code: string, label: string, prefix: string, default_cat_id: int}>, categories: list<array{id: int, name: string, completename: string, area_code: string, area_label: string, in_group: bool}>}
+     */
+    public static function itilCategoriesForQuickChange(array $groupIds = []): array
+    {
+        global $DB;
+
+        $level = PluginConfig::getInt('category_level', 2);
+        $aliases = PluginConfig::getCategoryAliases();
+
+        // Identifica quais raízes/categorias já são usadas pelos grupos selecionados
+        // para priorizar as áreas do setor no topo do modal
+        $groupUsedPrefixes = [];
+        $groupIds = array_values(array_unique(array_filter(
+            array_map('intval', $groupIds),
+            static fn(int $id): bool => $id > 0
+        )));
+        if ($groupIds !== []) {
+            $gList = implode(',', $groupIds);
+            $entities = self::entitySql('t');
+            $usedSql = "SELECT DISTINCT COALESCE(NULLIF(c.completename, ''), c.name) AS completename
+                FROM glpi_tickets t
+                INNER JOIN glpi_itilcategories c ON c.id = t.itilcategories_id
+                WHERE t.is_deleted = 0
+                  AND {$entities}
+                  AND EXISTS (
+                      SELECT 1 FROM glpi_groups_tickets gt
+                      WHERE gt.tickets_id = t.id AND gt.type = 2 AND gt.groups_id IN ({$gList})
+                  )
+                LIMIT 500";
+            foreach (self::fetch($usedSql) as $uRow) {
+                $parts = self::splitCategoryPath((string) $uRow['completename']);
+                if ($parts !== []) {
+                    $groupUsedPrefixes[mb_strtolower($parts[0], 'UTF-8')] = true;
+                }
+            }
+        }
+
+        $where = [];
+        $entityIds = self::activeEntityIds();
+        if ($entityIds !== []) {
+            $eList = implode(',', $entityIds);
+            if ($DB->fieldExists('glpi_itilcategories', 'is_recursive')) {
+                $where[] = "(c.entities_id IN ({$eList}) OR (c.is_recursive = 1 AND c.entities_id = 0))";
+            } else {
+                $where[] = "c.entities_id IN ({$eList})";
+            }
+        }
+        $whereSql = $where !== [] ? 'WHERE ' . implode(' AND ', $where) : '';
+
+        $sql = "SELECT c.id, c.name, COALESCE(NULLIF(c.completename, ''), c.name) AS completename
+            FROM glpi_itilcategories c
+            {$whereSql}
+            ORDER BY completename ASC";
+
+        $categories = [];
+        $areasByKey = [];
+
+        foreach (self::fetch($sql) as $row) {
+            $id = (int) $row['id'];
+            $name = html_entity_decode(trim((string) $row['name']), ENT_QUOTES, 'UTF-8');
+            $completename = html_entity_decode(trim((string) $row['completename']), ENT_QUOTES, 'UTF-8');
+            if ($completename === '') {
+                continue;
+            }
+
+            $parts = self::splitCategoryPath($completename);
+            $rootKey = $parts !== [] ? mb_strtolower($parts[0], 'UTF-8') : '';
+            $inGroup = $groupUsedPrefixes === [] || isset($groupUsedPrefixes[$rootKey]);
+
+            $resolved = self::resolveCategoryCard($id, $completename, $level, $aliases);
+            $areaCode = (string) $resolved['code'];
+            $areaLabel = (string) $resolved['name'];
+            $areaPrefix = (string) $resolved['path_prefix'];
+
+            $categories[] = [
+                'id'           => $id,
+                'name'         => $name,
+                'completename' => $completename,
+                'area_code'    => $areaCode,
+                'area_label'   => $areaLabel,
+                'area_prefix'  => $areaPrefix,
+                'in_group'     => $inGroup,
+            ];
+
+            // Monta atalhos rápidos de área apenas para categorias do mesmo tronco do grupo
+            if ($inGroup && $areaCode !== '' && count($parts) >= $level) {
+                $areaKey = mb_strtolower($areaPrefix, 'UTF-8');
+                if (!isset($areasByKey[$areaKey])) {
+                    $areasByKey[$areaKey] = [
+                        'code'           => $areaCode,
+                        'label'          => $areaLabel,
+                        'prefix'         => $areaPrefix,
+                        'default_cat_id' => count($parts) === $level ? $id : 0,
+                    ];
+                } elseif (count($parts) === $level && $areasByKey[$areaKey]['default_cat_id'] === 0) {
+                    $areasByKey[$areaKey]['default_cat_id'] = $id;
+                }
+            }
+        }
+
+        // Prioriza categorias do tronco do grupo no topo da lista
+        usort($categories, static function (array $a, array $b): int {
+            $cmpGroup = ($b['in_group'] ? 1 : 0) <=> ($a['in_group'] ? 1 : 0);
+            if ($cmpGroup !== 0) {
+                return $cmpGroup;
+            }
+            return strcasecmp($a['completename'], $b['completename']);
+        });
+
+        $areas = array_values($areasByKey);
+        usort($areas, static fn(array $a, array $b): int => strcasecmp($a['code'], $b['code']));
+
+        return [
+            'areas'      => $areas,
+            'categories' => $categories,
+        ];
     }
 
     /**
@@ -148,7 +318,7 @@ final class FormTicketRepository
 
     /**
      * Retorna os dados consolidados do painel: contadores por aba/escopo,
-     * categorias disponíveis, lista de cards agrupados por formulário e resumo KPI.
+     * categorias disponíveis, lista de cards agrupados por Formulário ou Categoria ITIL e resumo KPI.
      *
      * @param list<int> $groupIds
      * @param array<string, mixed> $filters
@@ -162,6 +332,11 @@ final class FormTicketRepository
         )));
 
         $scope = self::sanitizeScope((string) ($filters['scope'] ?? PluginConfig::getString('default_scope', 'open')));
+        $requestedGroupBy = trim((string) ($filters['group_by'] ?? ''));
+        $groupBy = in_array($requestedGroupBy, PluginConfig::VALID_GROUP_BY, true)
+            ? $requestedGroupBy
+            : PluginConfig::defaultGroupByForGroups($groupIds);
+
         $categoryFilter = trim((string) ($filters['category'] ?? ''));
         $search = trim((string) ($filters['search'] ?? ''));
         $sort = self::sanitizeSort((string) ($filters['sort'] ?? 'count'));
@@ -170,7 +345,7 @@ final class FormTicketRepository
             : (PluginConfig::getInt('show_without_form', 1) === 1);
 
         if ($groupIds === []) {
-            return self::emptyDashboard($scope, $categoryFilter, $search, $sort, $showWithoutForm);
+            return self::emptyDashboard($scope, $groupBy, $categoryFilter, $search, $sort, $showWithoutForm);
         }
 
         $counts = self::scopeCounts($groupIds);
@@ -179,6 +354,7 @@ final class FormTicketRepository
         if ($tickets === []) {
             return [
                 'scope'             => $scope,
+                'group_by'          => $groupBy,
                 'category'          => $categoryFilter,
                 'search'            => $search,
                 'sort'              => $sort,
@@ -200,6 +376,8 @@ final class FormTicketRepository
 
         $excludedFormKeys = PluginConfig::getExcludedFormKeys();
         $ignorePendingSla = PluginConfig::getInt('ignore_pending_sla', 1) === 1;
+        $categoryLevel = PluginConfig::getInt('category_level', 2);
+        $categoryAliases = PluginConfig::getCategoryAliases();
         $now = time();
 
         $categoriesSet = [];
@@ -214,6 +392,12 @@ final class FormTicketRepository
 
         foreach ($tickets as $row) {
             $ticketId = (int) $row['id'];
+            $itilCatId = (int) ($row['itilcategories_id'] ?? 0);
+            $itilCatName = html_entity_decode(trim((string) ($row['category_name'] ?? '')), ENT_QUOTES, 'UTF-8');
+            if ($itilCatName === '') {
+                $itilCatName = 'Sem categoria';
+            }
+
             $formInfo = $formMap[$ticketId] ?? [
                 'key'         => 'none',
                 'id'          => 0,
@@ -223,21 +407,42 @@ final class FormTicketRepository
                 'description' => 'Chamados abertos diretamente no GLPI, e-mail ou telefone sem vínculo a formulário.',
             ];
 
-            $formKey = (string) $formInfo['key'];
+            if ($groupBy === 'category') {
+                $cardInfo = self::resolveCategoryCard($itilCatId, $itilCatName, $categoryLevel, $categoryAliases);
+                $cardKey = (string) $cardInfo['key'];
+                $isFallbackCard = ($cardKey === 'cat:none');
 
-            if ($formKey === 'none' && !$showWithoutForm) {
-                continue;
-            }
-            if ($excludedFormKeys !== [] && in_array($formKey, $excludedFormKeys, true)) {
-                continue;
+                if ($isFallbackCard && !$showWithoutForm) {
+                    continue;
+                }
+            } else {
+                $cardKey = (string) $formInfo['key'];
+                $isFallbackCard = ($cardKey === 'none');
+
+                if ($isFallbackCard && !$showWithoutForm) {
+                    continue;
+                }
+                if ($excludedFormKeys !== [] && in_array($cardKey, $excludedFormKeys, true)) {
+                    continue;
+                }
+                $cardInfo = [
+                    'key'         => $cardKey,
+                    'id'          => (int) $formInfo['id'],
+                    'source'      => (string) $formInfo['source'],
+                    'name'        => (string) $formInfo['name'],
+                    'category'    => (string) $formInfo['category'],
+                    'description' => (string) ($formInfo['description'] ?? ''),
+                    'code'        => '',
+                    'path_prefix' => '',
+                ];
             }
 
-            $formCat = (string) $formInfo['category'];
-            if ($formCat !== '') {
-                $categoriesSet[$formCat] = $formCat;
+            $cardCategory = (string) $cardInfo['category'];
+            if ($cardCategory !== '') {
+                $categoriesSet[$cardCategory] = $cardCategory;
             }
 
-            if ($categoryFilter !== '' && $formCat !== $categoryFilter) {
+            if ($categoryFilter !== '' && $cardCategory !== $categoryFilter) {
                 continue;
             }
 
@@ -253,11 +458,12 @@ final class FormTicketRepository
                 $haystack = mb_strtolower(
                     '#' . $ticketId . ' '
                     . (string) $row['name'] . ' '
+                    . (string) $cardInfo['name'] . ' '
+                    . $cardCategory . ' '
                     . (string) $formInfo['name'] . ' '
-                    . $formCat . ' '
                     . $requesterLabel . ' '
                     . $techLabel . ' '
-                    . (string) $row['category_name'],
+                    . $itilCatName,
                     'UTF-8'
                 );
                 if (!str_contains($haystack, $searchLower)) {
@@ -285,35 +491,39 @@ final class FormTicketRepository
             $isUnassigned = ($technicians === []);
 
             $ticketData = [
-                'id'              => $ticketId,
-                'name'            => (string) $row['name'],
-                'status'          => $status,
-                'priority'        => (int) $row['priority'],
-                'date_creation'   => (string) $row['date_creation'],
-                'date_mod'        => (string) ($row['date_mod'] ?? ''),
-                'time_to_resolve' => $row['time_to_resolve'] !== null ? (string) $row['time_to_resolve'] : null,
-                'itil_category'   => (string) $row['category_name'],
-                'requester'       => $requesterLabel,
-                'technician'      => $techLabel,
-                'is_unassigned'   => $isUnassigned,
-                'group_label'     => $groupLabel,
-                'followups_count' => $followupsMap[$ticketId] ?? 0,
-                'tasks_count'     => $tasksMap[$ticketId] ?? 0,
-                'is_overdue'      => $isOverdue,
-                'is_warning'      => $isWarning,
-                'form_key'        => $formKey,
-                'form_name'       => (string) $formInfo['name'],
-                'form_category'   => $formCat,
+                'id'               => $ticketId,
+                'name'             => (string) $row['name'],
+                'status'           => $status,
+                'priority'         => (int) $row['priority'],
+                'date_creation'    => (string) $row['date_creation'],
+                'date_mod'         => (string) ($row['date_mod'] ?? ''),
+                'time_to_resolve'  => $row['time_to_resolve'] !== null ? (string) $row['time_to_resolve'] : null,
+                'itil_category_id' => $itilCatId,
+                'itil_category'    => $itilCatName,
+                'requester'        => $requesterLabel,
+                'technician'       => $techLabel,
+                'is_unassigned'    => $isUnassigned,
+                'group_label'      => $groupLabel,
+                'followups_count'  => $followupsMap[$ticketId] ?? 0,
+                'tasks_count'      => $tasksMap[$ticketId] ?? 0,
+                'is_overdue'       => $isOverdue,
+                'is_warning'       => $isWarning,
+                'form_key'         => (string) $formInfo['key'],
+                'form_name'        => (string) $formInfo['name'],
+                'form_category'    => (string) $formInfo['category'],
+                'card_key'         => $cardKey,
             ];
 
-            if (!isset($cardsByKey[$formKey])) {
-                $cardsByKey[$formKey] = [
-                    'form_key'        => $formKey,
-                    'form_id'         => (int) $formInfo['id'],
-                    'source'          => (string) $formInfo['source'],
-                    'form_name'       => (string) $formInfo['name'],
-                    'form_category'   => $formCat,
-                    'description'     => (string) ($formInfo['description'] ?? ''),
+            if (!isset($cardsByKey[$cardKey])) {
+                $cardsByKey[$cardKey] = [
+                    'form_key'        => $cardKey,
+                    'form_id'         => (int) $cardInfo['id'],
+                    'source'          => (string) $cardInfo['source'],
+                    'form_name'       => (string) $cardInfo['name'],
+                    'form_category'   => $cardCategory,
+                    'description'     => (string) ($cardInfo['description'] ?? ''),
+                    'code'            => (string) ($cardInfo['code'] ?? ''),
+                    'is_fallback'     => $isFallbackCard,
                     'total'           => 0,
                     'status_new'      => 0,
                     'status_assign'   => 0,
@@ -326,36 +536,36 @@ final class FormTicketRepository
                 ];
             }
 
-            $cardsByKey[$formKey]['total']++;
+            $cardsByKey[$cardKey]['total']++;
             if ($status === 1) {
-                $cardsByKey[$formKey]['status_new']++;
+                $cardsByKey[$cardKey]['status_new']++;
                 $totalNew++;
             } elseif ($status === 2 || $status === 3) {
-                $cardsByKey[$formKey]['status_assign']++;
+                $cardsByKey[$cardKey]['status_assign']++;
             } elseif ($status === 4) {
-                $cardsByKey[$formKey]['status_pending']++;
+                $cardsByKey[$cardKey]['status_pending']++;
                 $totalPending++;
             }
             if ($isUnassigned) {
-                $cardsByKey[$formKey]['unassigned']++;
+                $cardsByKey[$cardKey]['unassigned']++;
                 $totalUnassigned++;
             }
             if ($isOverdue) {
-                $cardsByKey[$formKey]['overdue']++;
+                $cardsByKey[$cardKey]['overdue']++;
                 $totalOverdue++;
             } elseif ($isWarning) {
-                $cardsByKey[$formKey]['warning']++;
+                $cardsByKey[$cardKey]['warning']++;
             }
 
-            if ((string) $row['date_creation'] < $cardsByKey[$formKey]['oldest_creation']) {
-                $cardsByKey[$formKey]['oldest_creation'] = (string) $row['date_creation'];
+            if ((string) $row['date_creation'] < $cardsByKey[$cardKey]['oldest_creation']) {
+                $cardsByKey[$cardKey]['oldest_creation'] = (string) $row['date_creation'];
             }
 
-            $cardsByKey[$formKey]['tickets'][] = $ticketData;
+            $cardsByKey[$cardKey]['tickets'][] = $ticketData;
             $totalTickets++;
         }
 
-        // Ordenar chamados dentro de cada card (SLA vencida primeiro, depois mais recente/prioritário)
+        // Ordenar chamados dentro de cada card (SLA vencida primeiro, depois mais recente)
         foreach ($cardsByKey as &$card) {
             usort($card['tickets'], static function (array $a, array $b): int {
                 $cmpOver = ($b['is_overdue'] ? 1 : 0) <=> ($a['is_overdue'] ? 1 : 0);
@@ -371,13 +581,12 @@ final class FormTicketRepository
         }
         unset($card);
 
-        // Ordenação dos cards de formulário
+        // Ordenação dos cards
         $cards = array_values($cardsByKey);
         usort($cards, static function (array $a, array $b) use ($sort): int {
-            // Card "Sem Formulário" fica por último na ordenação padrão
             if ($sort !== 'alpha') {
-                $aNone = $a['form_key'] === 'none' ? 1 : 0;
-                $bNone = $b['form_key'] === 'none' ? 1 : 0;
+                $aNone = !empty($a['is_fallback']) ? 1 : 0;
+                $bNone = !empty($b['is_fallback']) ? 1 : 0;
                 if ($aNone !== $bNone) {
                     return $aNone <=> $bNone;
                 }
@@ -402,7 +611,6 @@ final class FormTicketRepository
                 return strcasecmp($a['form_name'], $b['form_name']);
             }
 
-            // Default: 'count' (maior volume primeiro)
             $cmpTotal = $b['total'] <=> $a['total'];
             if ($cmpTotal !== 0) {
                 return $cmpTotal;
@@ -414,6 +622,7 @@ final class FormTicketRepository
 
         return [
             'scope'             => $scope,
+            'group_by'          => $groupBy,
             'category'          => $categoryFilter,
             'search'            => $search,
             'sort'              => $sort,
@@ -433,25 +642,28 @@ final class FormTicketRepository
     }
 
     /**
-     * Retorna todos os chamados de um formulário específico (para o modal "Ver todos").
+     * Retorna todos os chamados de um card específico (formulário ou categoria) para o modal "Ver todos".
      *
      * @param list<int> $groupIds
      * @return array{card: ?array<string, mixed>, tickets: list<array<string, mixed>>}
      */
     public static function formTickets(
         array $groupIds,
-        string $formKey,
+        string $cardKey,
         string $scope = 'open',
-        string $search = ''
+        string $search = '',
+        string $groupBy = ''
     ): array {
+        $isFallback = in_array($cardKey, ['none', 'cat:none'], true);
         $data = self::dashboard($groupIds, [
             'scope'             => $scope,
+            'group_by'          => $groupBy,
             'search'            => $search,
-            'show_without_form' => $formKey === 'none' ? 1 : PluginConfig::getInt('show_without_form', 1),
+            'show_without_form' => $isFallback ? 1 : PluginConfig::getInt('show_without_form', 1),
         ]);
 
         foreach ($data['cards'] as $card) {
-            if ($card['form_key'] === $formKey) {
+            if ($card['form_key'] === $cardKey) {
                 return [
                     'card'    => $card,
                     'tickets' => $card['tickets'],
@@ -463,6 +675,83 @@ final class FormTicketRepository
             'card'    => null,
             'tickets' => [],
         ];
+    }
+
+    /**
+     * Resolve o card de Categoria ITIL com base na árvore (completename), nível configurado e aliases.
+     *
+     * @param array<string, string> $aliases
+     * @return array{key: string, id: int, source: string, name: string, category: string, description: string, code: string, path_prefix: string}
+     */
+    private static function resolveCategoryCard(
+        int $itilCategoryId,
+        string $completename,
+        int $level,
+        array $aliases
+    ): array {
+        if ($itilCategoryId <= 0 || $completename === '' || $completename === 'Sem categoria') {
+            return [
+                'key'         => 'cat:none',
+                'id'          => 0,
+                'source'      => 'category',
+                'name'        => 'Sem Categoria',
+                'category'    => 'Chamados sem categoria ITIL',
+                'description' => 'Chamados ainda sem categoria ITIL definida. Use o botão de troca rápida para classificá-los.',
+                'code'        => '',
+                'path_prefix' => '',
+            ];
+        }
+
+        $parts = self::splitCategoryPath($completename);
+        if ($parts === []) {
+            return [
+                'key'         => 'cat:none',
+                'id'          => 0,
+                'source'      => 'category',
+                'name'        => 'Sem Categoria',
+                'category'    => 'Chamados sem categoria ITIL',
+                'description' => '',
+                'code'        => '',
+                'path_prefix' => '',
+            ];
+        }
+
+        $targetIndex = min(max(1, $level), count($parts)) - 1;
+        $segment = $parts[$targetIndex];
+        $pathSlice = array_slice($parts, 0, $targetIndex + 1);
+        $pathPrefix = implode(' > ', $pathSlice);
+        $parentPath = $targetIndex > 0
+            ? implode(' > ', array_slice($parts, 0, $targetIndex))
+            : 'Categoria ITIL';
+
+        $upperSegment = mb_strtoupper($segment, 'UTF-8');
+        $upperPrefix = mb_strtoupper($pathPrefix, 'UTF-8');
+        $displayName = $aliases[$upperPrefix] ?? $aliases[$upperSegment] ?? $segment;
+
+        return [
+            'key'         => 'cat:' . md5(mb_strtolower($pathPrefix, 'UTF-8')),
+            'id'          => $itilCategoryId,
+            'source'      => 'category',
+            'name'        => $displayName,
+            'category'    => $parentPath,
+            'description' => 'Chamados classificados na categoria ' . $pathPrefix . '.',
+            'code'        => $segment,
+            'path_prefix' => $pathPrefix,
+        ];
+    }
+
+    /** @return list<string> */
+    private static function splitCategoryPath(string $completename): array
+    {
+        $decoded = html_entity_decode(trim($completename), ENT_QUOTES, 'UTF-8');
+        if ($decoded === '') {
+            return [];
+        }
+        $parts = preg_split('/\s*>\s*/', $decoded) ?: [];
+        return array_values(array_filter(
+            array_map('trim', $parts),
+            static fn(string $p): bool => $p !== ''
+        ));
     }
 
     /**
@@ -568,7 +857,6 @@ final class FormTicketRepository
             $where[] = 't.status IN (5, 6)';
             $where[] = "COALESCE(t.solvedate, t.closedate, t.date_mod) >= '{$solvedSince}'";
         } else {
-            // 'open'
             $where[] = 't.status NOT IN (5, 6)';
         }
 
@@ -580,6 +868,7 @@ final class FormTicketRepository
                 t.date_creation,
                 t.date_mod,
                 t.time_to_resolve,
+                t.itilcategories_id,
                 COALESCE(NULLIF(c.completename, ''), c.name, 'Sem categoria') AS category_name
             FROM glpi_tickets t
             LEFT JOIN glpi_itilcategories c ON c.id = t.itilcategories_id
@@ -916,6 +1205,7 @@ final class FormTicketRepository
     /** @return array<string, mixed> */
     private static function emptyDashboard(
         string $scope,
+        string $groupBy,
         string $category,
         string $search,
         string $sort,
@@ -923,6 +1213,7 @@ final class FormTicketRepository
     ): array {
         return [
             'scope'             => $scope,
+            'group_by'          => $groupBy,
             'category'          => $category,
             'search'            => $search,
             'sort'              => $sort,
@@ -941,16 +1232,22 @@ final class FormTicketRepository
         ];
     }
 
-    private static function entitySql(string $alias): string
+    /** @return list<int> */
+    private static function activeEntityIds(): array
     {
         $ids = $_SESSION['glpiactiveentities'] ?? [];
         if (!is_array($ids)) {
-            $ids = [];
+            return [];
         }
-        $ids = array_values(array_unique(array_filter(
+        return array_values(array_unique(array_filter(
             array_map('intval', $ids),
             static fn(int $id): bool => $id >= 0
         )));
+    }
+
+    private static function entitySql(string $alias): string
+    {
+        $ids = self::activeEntityIds();
         if ($ids === []) {
             return '1 = 1';
         }

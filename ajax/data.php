@@ -28,6 +28,7 @@ $selectedGroupIds = FormTicketRepository::resolveAllowedGroupIds($requestedGroup
 
 $filters = [
     'scope'             => isset($_GET['scope']) ? (string) $_GET['scope'] : PluginConfig::getString('default_scope', 'open'),
+    'group_by'          => isset($_GET['group_by']) ? (string) $_GET['group_by'] : '',
     'category'          => isset($_GET['category']) ? (string) $_GET['category'] : '',
     'search'            => isset($_GET['search']) ? (string) $_GET['search'] : '',
     'sort'              => isset($_GET['sort']) ? (string) $_GET['sort'] : 'count',
@@ -44,20 +45,21 @@ try {
     $tabsHtml = ob_get_clean();
 
     ob_start();
-    DashboardPage::renderKpiBar($data['kpis']);
+    DashboardPage::renderKpiBar($data['kpis'], $data['group_by']);
     $kpisHtml = ob_get_clean();
 
     ob_start();
-    DashboardPage::renderDetailedCards($data['cards'], $data['scope']);
+    DashboardPage::renderDetailedCards($data['cards'], $data['scope'], $data['group_by']);
     $detailedHtml = ob_get_clean();
 
     ob_start();
-    DashboardPage::renderCatalogCards($data['cards'], $data['scope']);
+    DashboardPage::renderCatalogCards($data['cards'], $data['scope'], $data['group_by']);
     $catalogHtml = ob_get_clean();
 
     echo json_encode([
         'success'      => true,
         'timestamp'    => date('H:i:s'),
+        'group_by'     => $data['group_by'],
         'scope_counts' => $data['scope_counts'],
         'categories'   => $data['categories'],
         'kpis'         => $data['kpis'],

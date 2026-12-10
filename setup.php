@@ -4,7 +4,7 @@ use GlpiPlugin\Smartfilters\Menu;
 use GlpiPlugin\Smartfilters\Profile as SmartfiltersProfile;
 use GlpiPlugin\Smartfilters\Rights;
 
-define('PLUGIN_SMARTFILTERS_VERSION', '1.0.0');
+define('PLUGIN_SMARTFILTERS_VERSION', '1.1.0');
 define('PLUGIN_SMARTFILTERS_MIN_GLPI_VERSION', '10.0.0');
 define('PLUGIN_SMARTFILTERS_MAX_GLPI_VERSION', '12.0.0');
 
